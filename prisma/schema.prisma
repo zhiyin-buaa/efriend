@@ -1,0 +1,129 @@
+// Prisma schema
+// 生产环境：Vercel 无持久化文件系统，必须使用远程 Postgres（Neon / Vercel Postgres / Supabase）
+// 本地开发：把 DATABASE_URL 设为本地 Postgres，或使用 docker compose 启动（见 README）
+//
+// 注意：provider 固定为 postgresql，保证生成与线上一致；Vercel 上请使用带连接池的 URL（?...pgbouncer=true）
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+/// 账号状态：被封禁的账号无法登录，已登录会话在下一次请求时失效
+enum UserStatus {
+  ACTIVE
+  BANNED
+}
+
+enum ApplicationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  email        String?  @unique
+  passwordHash String
+  displayName  String
+  role         Role     @default(MEMBER)
+  status       UserStatus @default(ACTIVE)
+  bannedReason String   @default("")
+  avatarColor  String   @default("#6366f1")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile       Profile?
+  postings      Posting[]
+  applications  Application[]  @relation("applicant")
+  sessions      Session[]
+}
+
+/// 身份卡：用户可自定义编辑并保存，他人可点开查看
+model Profile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  headline     String   @default("") // 一句话介绍
+  bio          String   @default("") // 详细自我介绍
+  city         String   @default("")
+  timezone     String   @default("Asia/Shanghai UTC+8")
+  skills       String   @default("") // 逗号分隔
+  tags         String   @default("") // 逗号分隔
+  availability String   @default("") // 可投入时间
+  contacts     String   @default("") // 联系方式
+  cardTheme    String   @default("indigo") // 卡片主题色
+  isPublic     Boolean  @default(true)
+  views        Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Posting {
+  id         String   @id @default(cuid())
+  authorId   String
+  title      String
+  category   String
+  summary    String
+  content    String
+  tags       String   @default("")
+  location   String   @default("")
+  mode       String   @default("线上") // 线上 / 线下 / 混合
+  slots      Int      @default(1)
+  deadline   DateTime?
+  status     String   @default("OPEN") // OPEN / CLOSED
+  views      Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  author       User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  applications Application[]
+
+  @@index([createdAt])
+  @@index([authorId])
+  @@index([category])
+}
+
+model Application {
+  id            String            @id @default(cuid())
+  postingId     String
+  applicantId   String
+  message       String            @default("")
+  status        ApplicationStatus @default(PENDING)
+  /// 报名时是否已向招募方展示完整身份卡（联系方式）
+  roleRevealed  Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  posting   Posting @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  applicant User    @relation("applicant", fields: [applicantId], references: [id], onDelete: Cascade)
+
+  @@unique([postingId, applicantId])
+  @@index([applicantId])
+}
+
+/// 会话表：用于服务端登出拉黑与审计（JWT 为无状态令牌，此表可选启用）
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  userAgent String   @default("")
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
