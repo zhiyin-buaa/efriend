@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "prisma db push --skip-generate && node scripts/remote-init.mjs && next build",
+  "buildCommand": "node scripts/vercel-build.mjs",
   "regions": ["hkg1"]
 }

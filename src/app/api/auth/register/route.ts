@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { COOKIE_NAME, cookieOptions, isAdminIdentity, signToken } from "@/lib/auth";
+import { CAPTCHA_COOKIE, verifyCaptchaToken } from "@/lib/captcha";
 import { ERR, clientIp, fail, ok, parseBody, rateLimit, handler } from "@/lib/api";
 
 const schema = z.object({
@@ -21,6 +23,13 @@ export const POST = handler(async (req: Request) => {
   if (!rateLimit(`register:${clientIp(req)}`, 8, 60_000)) {
     return fail("操作过于频繁，请稍后再试", 429);
   }
+
+  // 注册必须通过扫雷验证：校验 HttpOnly Cookie 中的通关凭证，防止绕过前端直接调用接口
+  const captchaToken = (await cookies()).get(CAPTCHA_COOKIE)?.value;
+  if (!(await verifyCaptchaToken(captchaToken))) {
+    return fail("请先完成安全验证（扫雷通关）后再注册", 403);
+  }
+
   const parsed = await parseBody(req, schema);
   if (!parsed.ok) return parsed.res;
   const { username, displayName, password } = parsed.data;
@@ -65,5 +74,7 @@ export const POST = handler(async (req: Request) => {
     { status: 201 }
   );
   res.cookies.set(COOKIE_NAME, token, cookieOptions());
+  // 凭证用后即焚，防止同一张通关凭证重复注册
+  res.cookies.set(CAPTCHA_COOKIE, "", { path: "/", maxAge: 0 });
   return res;
 });

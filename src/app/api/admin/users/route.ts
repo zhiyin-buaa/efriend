@@ -49,6 +49,8 @@ export const GET = handler(async (req: Request) => {
         role: true,
         status: true,
         bannedReason: true,
+        failedLoginCount: true,
+        lockedUntil: true,
         createdAt: true,
         _count: { select: { postings: true, applications: true } },
       },
@@ -60,6 +62,8 @@ export const GET = handler(async (req: Request) => {
       ...u,
       isAdmin: isAdminIdentity({ username: u.username, email: u.email, role: u.role }),
       isSelf: u.id === admin.id,
+      // 是否处于登录锁定中（供管理台展示与「重置并解锁」）
+      isLocked: Boolean(u.lockedUntil && u.lockedUntil.getTime() > Date.now()),
     })),
     total,
     page,

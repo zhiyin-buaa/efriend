@@ -41,6 +41,9 @@ type AdminUser = {
   role: string;
   status: string;
   bannedReason: string;
+  failedLoginCount: number;
+  lockedUntil: string | null;
+  isLocked: boolean;
   createdAt: string;
   isAdmin: boolean;
   isSelf: boolean;
@@ -149,6 +152,11 @@ function Overview() {
           icon: "🚫",
           title: "封禁 / 解封用户",
           desc: "封禁后无法登录、发布与报名，其招募对外隐藏；管理员账号受保护不可被封禁。",
+        },
+        {
+          icon: "🔑",
+          title: "重置用户密码",
+          desc: "系统只存加密后的密码，无法查看原文；可在此为用户设置新密码并解除登录锁定。其他管理员的密码不可被他人重置。",
         },
         {
           icon: "📋",
@@ -373,6 +381,27 @@ function UsersPanel({ busy, setBusy }: { busy: boolean; setBusy: (v: boolean) =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, status, keyword]);
 
+  async function resetPassword(u: AdminUser) {
+    if (u.isAdmin && !u.isSelf) {
+      return toast("不能重置其他管理员的密码", "error");
+    }
+    const pwd = window.prompt(
+      `为「${u.displayName}」（@${u.username}）设置一个新密码\n\n说明：系统只保存加密后的密码，无法查看原密码，只能重置。\n新密码至少 6 位，请复制下来告知用户。`
+    );
+    if (pwd === null) return;
+    if (pwd.length < 6) return toast("新密码至少 6 位", "error");
+
+    setBusy(true);
+    const res = await api(`/api/admin/users/${u.id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ newPassword: pwd, unlockAccount: true }),
+    });
+    setBusy(false);
+    if (!res.success) return toast(res.message, "error");
+    toast(`已重置 ${u.username} 的密码并解除锁定`, "success");
+    load();
+  }
+
   async function act(u: AdminUser) {
     const banning = u.status !== "BANNED";
     let reason = "";
@@ -442,6 +471,8 @@ function UsersPanel({ busy, setBusy }: { busy: boolean; setBusy: (v: boolean) =>
                   <span className="text-xs text-slate-400">@{u.username}</span>
                   {u.isAdmin && <Badge tone="amber">管理员</Badge>}
                   {u.status === "BANNED" ? <Badge tone="rose">已封禁</Badge> : <Badge tone="green">正常</Badge>}
+                  {u.isLocked && <Badge tone="rose">登录锁定中</Badge>}
+                  {!u.isLocked && u.failedLoginCount > 0 && <Badge tone="amber">失败 {u.failedLoginCount} 次</Badge>}
                   {u.isSelf && <Badge tone="indigo">我</Badge>}
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500">
@@ -451,19 +482,35 @@ function UsersPanel({ busy, setBusy }: { busy: boolean; setBusy: (v: boolean) =>
                 {u.status === "BANNED" && u.bannedReason && (
                   <p className="mt-1 text-xs text-rose-600">封禁原因：{u.bannedReason}</p>
                 )}
+                {u.isLocked && u.lockedUntil && (
+                  <p className="mt-1 text-xs text-rose-600">
+                    登录已锁定，解锁时间：{new Date(u.lockedUntil).toLocaleTimeString("zh-CN")}
+                  </p>
+                )}
               </div>
-              <button
-                type="button"
-                disabled={busy || u.isSelf}
-                onClick={() => act(u)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${
-                  u.status === "BANNED"
-                    ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                    : "border border-rose-200 text-rose-600 hover:bg-rose-50"
-                }`}
-              >
-                {u.status === "BANNED" ? "解封" : "封禁"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => resetPassword(u)}
+                  className="rounded-lg border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+                  title="系统不保存明文密码，只能设置新密码"
+                >
+                  重置密码
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || u.isSelf}
+                  onClick={() => act(u)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${
+                    u.status === "BANNED"
+                      ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      : "border border-rose-200 text-rose-600 hover:bg-rose-50"
+                  }`}
+                >
+                  {u.status === "BANNED" ? "解封" : "封禁"}
+                </button>
+              </div>
             </div>
           ))}
       </div>

@@ -41,6 +41,10 @@ model User {
   status       UserStatus @default(ACTIVE)
   bannedReason String   @default("")
   avatarColor  String   @default("#6366f1")
+  /// 连续登录失败次数，登录成功后清零
+  failedLoginCount Int  @default(0)
+  /// 锁定截止时间，null 表示未锁定
+  lockedUntil  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
